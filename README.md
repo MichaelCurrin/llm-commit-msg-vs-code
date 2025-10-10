@@ -33,7 +33,13 @@ This extensions adds a button to the Git extension sidebar - clicking it sends a
 1. Edit if needed, then commit.
 
 <div align="center">
-    <img src="https://raw.githubusercontent.com/MichaelCurrin/llm-commit-msg-vs-code/main/sample.png"
+    <img src="https://raw.githubusercontent.com/MichaelCurrin/llm-commit-msg-vs-code/main/sample-1.png"
+        alt="sample screenshot"
+        width="300" />
+</div>
+
+<div align="center">
+    <img src="https://raw.githubusercontent.com/MichaelCurrin/llm-commit-msg-vs-code/main/sample-2.png"
         alt="sample screenshot"
         width="300" />
 </div>
