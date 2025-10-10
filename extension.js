@@ -3,36 +3,49 @@ const { exec } = require("node:child_process");
 const { promisify } = require("node:util");
 const asyncExec = promisify(exec);
 
-/**
- * System prompt used for guiding the LLM's behavior.
- *
- * @type {string}
- */
-const SYSTEM_PROMPT =
-  "You are a helpful assistant that writes high-quality Git commit messages.";
+const SYSTEM_PROMPT = `\
+You are a helpful assistant that generates concise and informative Git commit messages based on the
+provided diff, describing changes to all the files in the diff and summarising the changes at a high-level if necessary.
 
-/**
- * Template for the user prompt. The token {{DIFF}} will be replaced with the
- * unified git diff content at runtime.
- *
- * @type {string}
- */
-const USER_PROMPT_TEMPLATE = `Given the following unified git diff, write a clear, conventional commit message.
-Provide a concise title (<= 72 chars).
-Include a brief body with bullet points when helpful.
-Use imperative mood and explain the "why" when evident from the diff.
+Provide a SINGLE commit message of ONE LINE, of length 50 to 72 characters. Only if more details need to be covered, then below that add an empty line and a DESCRIPTION below it of one or two lines.
 
-<START_OF_FORMAT>
+<START OF COMMIT MESSAGE FORMAT>
 <type>(<scope>): <subject>
-<BLANK LINE>
+<blank line>
 <body>
-<END_OF_FORMAT>
+<END OF COMMIT MESSAGE FORMAT>
 
-<START_OF_DIFF>
-\`\`\`diff
-{{DIFF}}
-\`\`\`
-<END_OF_DIFF>
+Do not return anything else. No preamble or intro.  No conclusion.
+
+Here is the conventional commit specification:
+
+<START OF CONVENTIONAL COMMIT SPECIFICATION>
+- \`feat\` - feature
+- \`fix\`
+- \`style\`
+- \`refactor\`
+- \`build\` - a change in the build system.
+- \`perf\` - performance
+- \`ci\` - changes to the CI.
+- \`docs\` - changes to documentation files or docs in code.
+- \`test\` - relating to running tests.
+- \`chore\` - changes to configs, file renames or moves, changes to dependencies.
+- \`revert\`
+<END OF CONVENTIONAL COMMIT SPECIFICATION>
+
+Create commits based on that. Pick one of those that is most suitable.
+
+e.g. <START OF EXAMPLE>feat: Add foo to bar.<END OF EXAMPLE>
+
+If a file is created or deleted, pay special attention to mentioning this.
+`;
+
+const USER_PROMPT_TEMPLATE = `\
+Generate a single one-line conventional commit message and nothing else, using the following Git diff:
+
+<START OF DIFF>
+{GIT_DIFF}
+<END OF DIFF>
 `;
 
 /**
@@ -110,15 +123,15 @@ async function getRepositoryDiff(api) {
  *
  * @param {string} endpoint Base URL to the API, e.g. http://localhost:11434/v1.
  * @param {string} model Model name.
- * @param {string} diff Unified diff text.
+ * @param {string} git_diff Unified diff text.
  *
  * @returns {Promise<string>} Generated commit message.
  */
-async function generateCommitMessageWithLLM(endpoint, model, diff) {
-  const trimmed =
-    diff.length > 60_000 ? `${diff.slice(0, 60_000)}\n [truncated]` : diff;
-  const system = SYSTEM_PROMPT;
-  const user = USER_PROMPT_TEMPLATE.replace("{{DIFF}}", trimmed);
+async function generateCommitMessageWithLLM(endpoint, model, git_diff) {
+  const userPrompt = USER_PROMPT_TEMPLATE.replace(
+    "{GIT_DIFF}",
+    git_diff.trim(),
+  );
 
   const res = await fetch(`${endpoint}/chat/completions`, {
     method: "POST",
@@ -126,8 +139,8 @@ async function generateCommitMessageWithLLM(endpoint, model, diff) {
     body: JSON.stringify({
       model,
       messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt },
       ],
       stream: false,
     }),
@@ -155,27 +168,29 @@ async function generateCommitMessageWithLLM(endpoint, model, diff) {
 /**
  * Strip a surrounding triple backtick code fence (optionally with language) from text.
  *
- * @param {string} text Raw text possibly wrapped in ``` fences.
+ * @param {string} text Raw text possibly wrapped in backtick fences.
  * @returns {string} Unfenced text.
  */
 function stripOuterCodeFence(text) {
   let result = text.trim();
-  if (!result.startsWith("```") && !result.endsWith("```")) {
+  if (!result.startsWith("\``") && !result.endsWith("\``")) {
     return result;
   }
-  // Remove leading fence line: ``` or ```lang
-  if (result.startsWith("```")) {
+
+  // Remove leading fence line: \`` or \``lang
+  if (result.startsWith("\``")) {
     const firstNewlineIdx = result.indexOf("\n");
     if (firstNewlineIdx !== -1) {
       result = result.slice(firstNewlineIdx + 1);
     } else {
-      result = result.replace(/^```+/, "");
+      result = result.replace(/^\``+/, "");
     }
   }
+
   // Remove trailing fence: on its own line or at end
-  if (result.endsWith("```")) {
+  if (result.endsWith("\``")) {
     // If there's a trailing newline then the last three backticks should be on the final line
-    const lastFenceIdx = result.lastIndexOf("```");
+    const lastFenceIdx = result.lastIndexOf("\``");
     if (lastFenceIdx !== -1) {
       result = result.slice(0, lastFenceIdx);
     }
@@ -217,18 +232,24 @@ async function generateAndApplyCommitMessage() {
       "LLM Commit Message settings are not configured. Please set endpoint and model in Settings.",
     );
   }
-  console.info(`[llm-commit-msg] Contacting LLM with details: endpoint=${endpoint} model=${model}`);
+  console.info(
+    `[llm-commit-msg] Contacting LLM with details: endpoint=${endpoint} model=${model}`,
+  );
   const message = await generateCommitMessageWithLLM(endpoint, model, diff);
   console.debug("[llm-commit-msg] Applying message");
   if (repo?.inputBox) {
     repo.inputBox.value = message;
-    console.info("[llm-commit-msg] Commit message applied to Source Control input box.");
+    console.info(
+      "[llm-commit-msg] Commit message applied to Source Control input box.",
+    );
   } else {
     await vscode.env.clipboard.writeText(message);
     vscode.window.showInformationMessage(
       "Commit message copied to clipboard (no repository input box found).",
     );
-    console.info("[llm-commit-msg] Commit message copied to clipboard (no input box).");
+    console.info(
+      "[llm-commit-msg] Commit message copied to clipboard (no input box).",
+    );
   }
 }
 
@@ -259,15 +280,14 @@ function activate(context) {
 
       if (errorMsg) {
         vscode.window.showErrorMessage(
-          `Generate commit message - failure (${seconds}s). Error: ${errorMsg}`
+          `Generate commit message - failure (${seconds}s). Error: ${errorMsg}`,
         );
       } else {
         vscode.window.showInformationMessage(
-          `Generate commit message - success (${seconds}s)`
+          `Generate commit message - success (${seconds}s)`,
         );
       }
     },
-
   );
 
   context.subscriptions.push(disposable);
