@@ -168,6 +168,8 @@ async function generateCommitMessageWithLLM(endpoint, model, git_diff) {
 /**
  * Strip a surrounding triple backtick code fence (optionally with language) from text.
  *
+ * FIXME: Why '\``', can it just be '`'. And fix test.
+ *
  * @param {string} text Raw text possibly wrapped in backtick fences.
  * @returns {string} Unfenced text.
  */
