@@ -1,0 +1,9 @@
+replace the button with text or icon
+
+refactor into
+    src
+        extension.js
+        utils.js
+        constants.js
+
+handle no staged changes
