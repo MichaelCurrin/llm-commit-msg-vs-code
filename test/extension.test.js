@@ -39,7 +39,7 @@ suite("LLM Commit Msg", () => {
         "dummy",
         "diff --git a b",
       );
-      assert.strictEqual(msg, "feat: fenced message");
+      assert.strictEqual(msg, "feat: fenced message\n");
     } finally {
       global.fetch = originalFetch;
     }
